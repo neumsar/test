@@ -1,0 +1,388 @@
+---
+title: "INFO 201 Data Assignment #5"
+subtitle: "Washington State Vehicle Registrations"
+author: "Sarah Neumann"
+date: today
+format: 
+  html:
+    embed-resources: true
+execute:
+  echo: true
+---
+
+## Overview
+
+In this data assignment, you'll write code step-by-step to create two visualizations that can be used to understand patterns in vehicle ownership in Washington state. You'll then come up with your own question about vehicles or population in Washington state and create a small analysis and visualization to answer that question. To complete this assignment, you should use tools covered in class, except in cases where you explain them. Complete each exercise as indicated in Analysis 1 and 2, and then fill in the four sections in Analysis 3 as instructed for you to create a visualization to answer a novel question of your own. If a code cell includes code to display data (such as `glimpse` calls), please leave that code. If you use coding tools not covered in class, reference them in the coding notes at the bottom following the instructions there.
+
+This assignment only *requires* using the most basic plotly interactive visualization function (`ggplotly`).
+
+## Setup
+
+Load the necessary libraries.
+
+```{r}
+library(tidyverse)
+library(plotly)
+
+options(scipen = 999)
+```
+
+Load the datasets!
+
+The first contains information about vehicles registrations at the county-level in Washington State. This is a slightly altered version of the dataset available from the [Washington state public data repository](https://data.wa.gov/Transportation/Vehicle-Registrations-by-Class-and-County/hmzg-s6q4/about_data).
+
+```{r}
+vehicles <- read.csv("registrations.csv")
+vehicles |> glimpse()
+```
+
+Some notes on these features:
+
+*   Fiscal.Year: Fiscal years are different than standard Western calendar years, in similar ways to the way that an academic year is different from the calendar year. In Washington State, a "fiscal year" starts in July and goes through June. For example, July 1, 2021 through June 30, 2022 is called "Fiscal Year 2022" and "Fiscal Year 2025" will actually end in the summer of 2025. The reasons for this are tied to the history and rhythms of accounting and accountability in governments and businesses. For instance, imagine that you need to finish reporting on the annual economic state of a state and there is a legal reason why the report must be submitted by January 1 -- the report might take a long time to prepare, so using a year that ends in Summer allows organizations to have time to complete the report. For the purposes of this assignment, we'll use Fiscal.Year as if it was referring to calendar years -- but note that conclusions might be slightly different if we used calendar years!
+*   Transaction.Date: The date (adjusted to the end of the month) when vehicles where registered.
+*   Transaction.County: Vehicles can be registered in offices in different locations or through the Department of Licensing Headquarters. The place that cars are registered might be different than the place that a person lives who owns the vehicle.
+*   Residential.County: We'll pay more attention to this. This is the county that the owner of a registered vehicle lists as their place of residence (or the headquarters of a company if it is a corporate-owned commercial vehicle). For our purposes, we'll treat this county as the "home" for vehicles -- though note that there is no real guarantee that it is the county where a vehicle is used the most or stored.
+*   Fuel.Type: This lists a number of different ways that vehicles may be powered (such as "electric" or "steam" or "diesel"). For us, an important note is that there are multiple options here that include gasoline in addition to the "gasoline" label (for instance, hybrid vehicles use gasoline, as do flex fuel vehicles).
+*   Primary.Use.Class: This is the "kind" of vehicle that is being registered. This is a combination of categories based on use ("Logging", "Farm Use", "Cab"), vehicle construction ("Motorcycle", "Moped"), and even age ("Antique Vehicle")
+*   Counts: The total number of vehicles registered for each combination of the other features.
+
+
+
+```{r}
+counties <- read.csv("counties.csv")
+counties |> glimpse()
+```
+
+Some notes on some of these features:
+
+*   Years refer to fiscal years
+*   POP_ here refers to the estimated total resident population in a county in the year marked
+*   NC_ refers to changes in estimated resident population sizes from one year to another (growth/shrinking)
+*   RANK_ is the ranking of counties in terms of estimated resident population where 1 is the most populous county (expect it to be King County with Seattle) and 39 being the smallest (there have been 39 counties for more than a century).
+
+
+## Analysis 1: Vehicle Ownsership and County Size (1.5 pts)
+
+In the states of the United States, there are nearly as many working vehicles (cars, trucks, motorcycles) as there are living human beings. However, there is a fair amount of geographic variability in the "per capita" number of vehicles found. According to some estimates, there are about 2 vehicles for every person living in Montana (a per capita vehicle rate of 2) while there is a little under 1 vehicle for every two people living in New York State (a per capita vehicle rate of 0.5). One big picture trend is that more dense, urban areas tend to have fewer vehicles while sparsely populated, rural areas tend to have more vehicles. Does this pattern appear to be the case in Washington State at the county level?
+
+In Washington state, the denser counties also tend to be the more populous counties -- In this analysis, you'll create a visualization that will let you compare the per capita vehicle rate against the overall population size for Washington counties to see if there is a lower rate in populous counties and a small rate in sparse counties in general and to identify counties that might buck that trend. 
+
+This analysis will require you to use various data wrangling and visualization tools, including a join function and converting ggplot to plotly graphs.
+
+
+### Exercise 1
+
+Filter the vehicle registration to include only data from year 2024. Save the filtered data set with a new name.
+
+```{r}
+
+vehicles2024 <- vehicles |>
+  filter(Fiscal.Year == 2024)
+vehicles2024 |> glimpse()
+```
+
+### Exercise 2
+
+Create a new dataframe called counties24 that includes only two columns: One that lists the name of a county and one that shows the county population size in 2024.
+
+```{r}
+counties24 <- counties |>
+  select(Residential.County, POP_2024)
+
+counties24 |> glimpse()
+```
+
+### Exercise 3
+
+For each row in the filtered vehicle registration data append values for the population size of the *residential* county. In other words, create a new column that shows the 2024 population for each residential county.
+
+```{r}
+vehicles2024 <- vehicles2024 |>
+  select(Residential.County, Counts) |> 
+  mutate(
+    POP_2024 = counties24$POP_2024[match(Residential.County, counties24$Residential.County)]
+  )
+
+vehicles2024 |> glimpse()
+```
+
+### Exercise 4
+
+Create a new dataframe called "ownership_df" that includes four columns: One for the name of each county, one with the population in that county, one for the *total* number of vehicles registered for people living in that county in 2024, and one that shows the average number of vehicles registered per person in the county (the *per resident* or *per capita* vehicle rate). You can name these variables as you see fit.
+
+```{r}
+
+ownership_df <- vehicles2024 |>
+  group_by(Residential.County) |>
+  summarise(
+    population_2024 = first(POP_2024),
+    total_vehicles = sum(Counts, na.rm = TRUE),
+    vehicles_per_resident = total_vehicles / population_2024
+  )
+
+
+ownership_df |>
+  glimpse()
+```
+
+### Exercise 5
+
+Explore how the number of vehicles per resident might covary with the resident population size of each Washington county in 2024 (you'll probably want to explore the data with visualizations, but don't leave them in the final report). Then, using the chunk below, create a static information visualization based on what you have found. This visualization must be a complete information visualization as we have practiced in class.
+
+
+```{r}
+#| fig.alt: Scatter plot of vehicles registrations at county-level in Washington State in 2024.
+ownership_df |>
+  ggplot(aes(x = population_2024,
+             y = vehicles_per_resident)) +
+  geom_point(alpha = 0.7) +
+  labs(
+    title = "As County Population Increases, Vehicles Per Resident Decrease",
+    subtitle = "Information about vehicles registrations at county-level in Washington State in 2024",
+    x = "County population",
+    y = "Vehicles per resident",
+    caption = "Data available at: https://data.wa.gov/Transportation/Vehicle-Registrations-by-Class-and-County/hmzg-s6q4/about_data"
+  ) +
+  theme_minimal()
+
+
+```
+
+### Exercise 6: Interpretation
+
+Consider the general pattern across counties in population size and the per resident vehicle rate. Which county do you think has the most surprising values -- values that run counter to the general trend? Look up that county and what is famous there and try to think of a reason why this might be the case (if 2 minutes of investigation doesn't give you a clue -- that's OK! You can speculate wildly). Write 1-3 sentences describing your answer.
+
+*   **The point on the very bottom left is Whitman county. It has a small population and a low vehicle per resident trend. It is famous for its fertile soil and agriculture. Therefore, it makes sense that there are fewer residents and less cars because the people there are farmers.**
+
+## Analysis 2: Electric Vehicle Ownership Across Time (1.5 pts)
+
+Seattle is known for having a relatively high presence of electric vehicles compared to other metropolitan areas and regions in Washington and North America and compared to the number of gasoline-powered vehicles. How does the growth of electric vehicles relative to gas-powered vehicles in Seattle's King County compare to other Washington counties? Has it always been higher? In this analysis, you will create a visualization that lets you investigate questions related to this topic.
+
+This analysis will require you to use various data wrangling and visualization tools, including `case_when`, pivot functions, and creating line graphs, and converting ggplot to plotly graphs.
+
+### Exercise 7
+
+The state vehicle registry tracks fuel type. In the dataset, there is a category for fully electric vehicles. However, there is not actually a single category for gasoline powered vehicles -- instead, there are several sub-categories. Create a new column in the vehicle registration data frame called `Fuel.Category` that shows "Electric" for fully-electric vehicles and shows "Gas" for vehicles listed as being powered with "Gasoline", "Hybrid", or "Flex Fuel/Gasoline" systems. Label any other kind of vehicle "Other". You may want to double-check the spelling of categories first (using unique) before writing code.
+
+```{r}
+vehicles <- vehicles |>
+  mutate(
+    Fuel.Category = case_when(
+      Fuel.Type == "Electric" ~ "Electric",
+      Fuel.Type %in% c("Gasoline", "Hybrid", "Flex Fuel/Gasoline") ~ "Gas",
+      TRUE ~ "Other"
+    )
+  )
+
+
+vehicles |> glimpse()
+```
+### Exercise 8
+
+Create a new data frame called `fuel_summary` that shows the *total* number of "Gas", "Electric", or "Other"-fuelled vehicles registered in each residential county for each year in our data. This data frame should have 4 columns (that show the year, county, fuel type, and total count of cars).
+
+```{r}
+fuel_summary <- vehicles |>
+  group_by(Fiscal.Year, Residential.County, Fuel.Category) |>
+  summarise(
+    total_vehicles = sum(Counts, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+fuel_summary |> glimpse()
+```
+
+### Exercise 9
+
+Create a new dataframe called `fuel_summary2` that contains all the information from `fuel_summary`, but is reformatted and now contains exactly 5 columns called "Fiscal.Year", "Residential.County", "Electric", "Gas", and "Other". 
+
+```{r}
+fuel_summary2 <- fuel_summary |>
+  pivot_wider(
+    names_from = Fuel.Category,
+    values_from = total_vehicles,
+    values_fill = 0
+  )
+
+fuel_summary2 |> glimpse()
+```
+### Exercise 10
+
+Create a new columns in `fuel_summary2` that tells you how many electric vehicles there are in each county and year *as a percent of the total number of gas vehicles in that county/year*. Note that if a proportion is 0.31, then the equivalent percent is 31.
+
+```{r}
+fuel_summary2 <- fuel_summary2 |>
+  mutate(
+    Electric_vs_Gas_Pct = if_else(
+      Gas == 0, 0,
+      (Electric / Gas) * 100
+    )
+  )
+
+fuel_summary2 |> glimpse()
+```
+
+### Exercise 11
+
+Create an interactive data visualization that lets you explore how the number of electric vehicles relative to gas vehicles in each Washington county has changed from 2017 to 2025. Users of this visualization should be able to hide the line for different counties or show only a single county at a time interactively. The exact percentage of electric vehicles relative to gas vehicles should also be displayed when you hover a cursor over a line.
+
+You should use approaches we covered in class to create this visualization. The visualization should be a line graph. You can use color to distinguish lines.
+
+
+
+```{r}
+library(plotly)
+p <- plot_ly(
+  data = fuel_summary2,
+  x = ~Fiscal.Year,
+  y = ~Electric_vs_Gas_Pct,
+  color = ~Residential.County,
+  type = 'scatter',
+  mode = 'lines+markers',
+  text = ~paste(
+    "County: ", Residential.County,
+    "<br>Year: ", Fiscal.Year,
+    "<br>Electric vs Gas (%): ", round(Electric_vs_Gas_Pct, 1)
+  ),
+  hoverinfo = 'text'
+) 
+p
+```
+
+
+### Exercise 12
+
+Since the year 2020, has there been any years when there was another county in Washington that had a greater percentage of electric vehicles registered in it relative to gas vehicles? If yes, which county and when? If no, how can you tell? Write around 1-2 sentences to answer.
+
+**King County has had a higher percentage of electric vehicles relative to gas vehicles since 2020. We can see in 2022 when this increase began and surpassed all other counties**
+
+
+## Analysis 3 (2 pt)
+
+For analysis three, you should form a question that can be answered by exploring an interactive data visualization that uses the vehicle registrations data and/or the county population data. Then, present your results as an information visualization.
+
+You should think of a kind of question you could ask and a visualization that could be used in an analysis to answer the questions. The analysis that you create must be a little complex (require multiple steps to complete). 
+
+Your analysis/visualization must require you to do at least one of the following:
+
+* Pivot a data frame at least once
+* Join two or more data frames
+* Use case to create categories that you couldn't easily access otherwise
+* Make meaningful use of at least 4 variables either in data wrangling or visualization (in total from one or both of the data frames)
+* Combining two or more graphs into a single figure using either facetting or subplot
+* Creating an animation with ggplot and plotly.
+
+### Describe your goal or question (.5 pts)
+
+What do you want to learn about vehicle registrations? Write around 2 sentences that describe the kind of thing you hope to find out using your analysis:
+
+*   **I want to explore the types of vehicles in Washington counties and how they have changed over time from 2017–2025. I want to see if some vehicle types increase more than others and whether certain counties have distinct trends.**
+
+
+### Complete analysis code (.5 pts)
+
+Complete the data prep work involved here for your analysis (basically, everything except for visualizations). This could be completed in a single code chunk or multiple code chunks. This should use tools used in class (unless you explain them in the coding notes).
+
+```{r}
+passenger_classes <- c("Passenger Vehicle", "Antique Vehicle")
+truck_classes <- c("Truck", "All Terrain Vehicle (WATV)", "Commercial Truck")
+motorcycle_classes <- c("Motorcycle", "Scooter")
+rv_classes <- c("Camper", "Travel Trailer", "Motorhome")
+
+vehicles_type <- vehicles |> 
+  mutate(Vehicle.Category = case_when(
+    Primary.Use.Class %in% passenger_classes ~ "Passenger",
+    Primary.Use.Class %in% truck_classes ~ "Truck",
+    Primary.Use.Class %in% motorcycle_classes ~ "Motorcycle",
+    Primary.Use.Class %in% rv_classes ~ "RV",
+    TRUE ~ "Other"
+  ))
+
+vehicle_summary <- vehicles_type |> 
+  group_by(Fiscal.Year, Residential.County, Vehicle.Category) |> 
+  summarise(total_vehicles = sum(Counts, na.rm = TRUE), .groups = "drop")
+
+vehicle_summary_wide <- vehicle_summary |> 
+  pivot_wider(
+    names_from = Vehicle.Category,
+    values_from = total_vehicles,
+    values_fill = 0
+  )
+
+vehicle_summary_wide <- vehicle_summary_wide |> 
+  mutate(
+    total_vehicles = Passenger + Truck + Motorcycle + RV + Other,
+    prop_passenger = Passenger / total_vehicles,
+    prop_truck = Truck / total_vehicles,
+    prop_motorcycle = Motorcycle / total_vehicles,
+    prop_rv = RV / total_vehicles,
+    prop_other = Other / total_vehicles
+  )
+```
+
+### Data Visualization (.5 pts)
+
+Create an interactive data visualizations that would help you answer your question:
+
+```{r}
+p_interactive <- plot_ly(
+  data = vehicle_summary_wide,
+  x = ~Fiscal.Year,
+  y = ~prop_passenger,
+  color = ~Residential.County,
+  type = 'scatter',
+  mode = 'lines+markers',
+  text = ~paste(
+    "County: ", Residential.County,
+    "<br>Year: ", Fiscal.Year,
+    "<br>Passenger Vehicles: ", Passenger,
+    "<br>Total Vehicles: ", total_vehicles,
+    "<br>Proportion Passenger: ", round(prop_passenger, 2)
+  ),
+  hoverinfo = 'text')
+
+p_interactive
+```
+
+
+### Information Visualization (.5 pts)
+
+Create a complete information visualization that communicates what you found:
+
+```{r}
+#| fig.alt: Line graph of vehicles registrations at the county-level in Washington State and their proportion of passenger vehicles.
+ggplot(vehicle_summary |> 
+         group_by(Fiscal.Year, Vehicle.Category) |> 
+         summarise(total_vehicles = sum(total_vehicles, na.rm = TRUE), .groups = "drop"),
+       aes(x = Fiscal.Year, y = total_vehicles, color = Vehicle.Category)) +
+  geom_line(size = 1) +
+  geom_point() +
+  labs(
+    title = "Vehicle Types Across Washington Counties Follow Similar Trends Since 2017",
+    subtitle = "Trends in Vehicle Types Across Washington (2017–2025)",
+    x = "Fiscal Year",
+    y = "Total Vehicles Registered",
+    color = "Vehicle Category",
+    caption = "Data: Washington State Vehicle Registrations available at: https://data.wa.gov/Transportation/Vehicle-Registrations-by-Class-and-County/hmzg-s6q4/about_data"
+  ) +
+  theme_minimal()
+```
+
+
+# Coding Notes
+
+All of the tools (R functions, operators, and code formalisms) needed to complete these activities are covered in the lecture activities and labs. You can use R tools that were not covered in class for these activities, *but* if you do so, you need to be able to relate them to material covered in class.
+
+If you didn't use any functions, operators, or formalisms that were not covered in class, then you should write something along the lines of "I used tools covered in class materials" for the first bullet point below and delete other bullet points. If you used outside tools (functions, operators, or formalisms), then for each such tool, you should write 3-4 sentences. These sentences must describe: a) What the goal of the tools is (what is it used for in general -- not just in the code here), b) Which tool that has been covered in class does the closest thing to the tool that you decided to use, and c) How you learned about the tool and a web link to a resource on how to learn how the tool works.
+
+If you do not include the information below, then you may be marked off on exercises that use outside tools. If you later realize you accidentally used an outside tool and forgot to mark it, you can attend office hours and explain its use to have those points reassigned.
+
+Tools Used:
+
+*  Tool 1: To make my interactive visualization, I used this website: https://plotly.com/r/line-charts/. The goal for this tool is to make a line graph that is interactive. We did use interactive tools for the dashboard submission of the final project, but I wanted more in depth explanations. I learned about this tool by looking up "interactive line plots". 
+*  Tool 2: The rest of the tools used were covered in class.
+
+## That's all!
+
+Render your document, check that it looks as you expect, and upload both the qmd and html!
+
